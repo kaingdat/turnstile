@@ -12,6 +12,14 @@ type Config struct {
 	// Brokers is the list of Kafka broker addresses.
 	Brokers []string
 
+	// Dialer is used for every broker connection, group coordination and partition
+	// fetches alike. Set it to configure TLS, SASL or client ID. kafka-go dials the
+	// group coordinator without a context, so if both Timeout and Deadline are zero,
+	// Turnstile uses a copy with kafka.DefaultDialer's 10s Timeout; the caller's
+	// Dialer is never modified.
+	// Default: nil, meaning kafka.DefaultDialer (plaintext, no auth)
+	Dialer *kafka.Dialer
+
 	// GroupID is the consumer group ID.
 	GroupID string
 
@@ -182,6 +190,12 @@ func (c *Config) applyDefaults() {
 
 	if c.Logger == nil {
 		c.Logger = slog.Default()
+	}
+
+	if d := c.Dialer; d != nil && d.Timeout == 0 && d.Deadline.IsZero() {
+		bounded := *d
+		bounded.Timeout = kafka.DefaultDialer.Timeout
+		c.Dialer = &bounded
 	}
 }
 

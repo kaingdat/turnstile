@@ -79,6 +79,7 @@ func NewConsumer(config Config) (*Consumer, error) {
 	cg, err := kafka.NewConsumerGroup(kafka.ConsumerGroupConfig{
 		ID:      config.GroupID,
 		Brokers: config.Brokers,
+		Dialer:  config.Dialer,
 		Topics:  []string{config.Topic},
 		GroupBalancers: []kafka.GroupBalancer{
 			kafka.RangeGroupBalancer{},
@@ -100,6 +101,7 @@ func NewConsumer(config Config) (*Consumer, error) {
 	c.newReader = func(ctx context.Context, pa kafka.PartitionAssignment) partitionReader {
 		return kafka.NewReader(kafka.ReaderConfig{
 			Brokers:   config.Brokers,
+			Dialer:    config.Dialer,
 			Topic:     config.Topic,
 			Partition: pa.ID,
 			MinBytes:  config.MinBytes,

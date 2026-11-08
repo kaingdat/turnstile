@@ -73,11 +73,53 @@ func main() {
 }
 ```
 
+## Connecting to a secured cluster
+
+Pass a kafka-go `Dialer`. Turnstile uses it for every connection, group coordination and
+partition fetches alike. SASL/SCRAM over TLS, as most managed offerings require:
+
+```go
+import (
+	"crypto/tls"
+	"log"
+	"os"
+	"time"
+
+	"github.com/kaingdat/turnstile"
+	"github.com/segmentio/kafka-go"
+	"github.com/segmentio/kafka-go/sasl/scram"
+)
+
+mechanism, err := scram.Mechanism(scram.SHA512, os.Getenv("KAFKA_USER"), os.Getenv("KAFKA_PASSWORD"))
+if err != nil {
+	log.Fatal(err)
+}
+
+consumer, err := turnstile.NewConsumer(turnstile.Config{
+	Brokers: []string{"broker-1.example.com:9093"},
+	Dialer: &kafka.Dialer{
+		Timeout:       10 * time.Second,
+		DualStack:     true,
+		TLS:           &tls.Config{MinVersion: tls.VersionTLS12},
+		SASLMechanism: mechanism,
+	},
+	GroupID: "order-service",
+	Topic:   "orders",
+	Handler: &OrderHandler{},
+})
+```
+
+kafka-go dials the group coordinator without a context, so `Timeout` is the only bound
+on that dial and its TLS handshake. If both `Timeout` and `Deadline` are zero, Turnstile
+uses a copy of your dialer with `kafka.DefaultDialer`'s 10s. For a private CA, set
+`RootCAs` on the `tls.Config`. For mTLS, set `Certificates`.
+
 ## Configuration
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Brokers` | `[]string` | required | Kafka broker addresses |
+| `Dialer` | `*kafka.Dialer` | `kafka.DefaultDialer` | Used for every broker connection. Set it for TLS or SASL; see [Connecting to a secured cluster](#connecting-to-a-secured-cluster) |
 | `GroupID` | `string` | required | Consumer group ID |
 | `Topic` | `string` | required | Topic to consume from |
 | `Handler` | `MessageHandler` | required | Your handler implementation |

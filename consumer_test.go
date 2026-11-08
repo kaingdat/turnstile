@@ -787,6 +787,69 @@ func TestNewReader_UsesConfiguredFetchBounds(t *testing.T) {
 	}
 }
 
+func TestNewReader_UsesConfiguredDialer(t *testing.T) {
+	custom := &kafka.Dialer{Timeout: 3 * time.Second, ClientID: "turnstile-test"}
+
+	for _, tc := range []struct {
+		name   string
+		dialer *kafka.Dialer
+		want   *kafka.Dialer
+	}{
+		{name: "custom", dialer: custom, want: custom},
+		{name: "nil falls back to kafka-go default", dialer: nil, want: kafka.DefaultDialer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := newFakeConsumer(t, Config{Dialer: tc.dialer})
+
+			r := c.newReader(context.Background(), kafka.PartitionAssignment{ID: 0, Offset: kafka.FirstOffset})
+			reader, ok := r.(*kafka.Reader)
+			if !ok {
+				t.Fatalf("newReader returned %T, want *kafka.Reader", r)
+			}
+			defer func() {
+				if err := reader.Close(); err != nil {
+					t.Errorf("closing reader: %v", err)
+				}
+			}()
+
+			if got := reader.Config().Dialer; got != tc.want {
+				t.Errorf("Dialer = %p, want %p", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestApplyDefaults_BoundsDialerWithoutTimeout(t *testing.T) {
+	t.Run("zero Timeout and Deadline", func(t *testing.T) {
+		caller := &kafka.Dialer{ClientID: "turnstile-test"}
+		config := Config{Dialer: caller}
+		config.applyDefaults()
+
+		if config.Dialer == caller {
+			t.Fatal("expected a copy, got the caller's dialer")
+		}
+		if config.Dialer.Timeout != kafka.DefaultDialer.Timeout {
+			t.Errorf("Timeout = %v, want %v", config.Dialer.Timeout, kafka.DefaultDialer.Timeout)
+		}
+		if config.Dialer.ClientID != caller.ClientID {
+			t.Errorf("ClientID = %q, want %q", config.Dialer.ClientID, caller.ClientID)
+		}
+		if caller.Timeout != 0 {
+			t.Errorf("caller's dialer was modified: Timeout = %v", caller.Timeout)
+		}
+	})
+
+	t.Run("Deadline set", func(t *testing.T) {
+		caller := &kafka.Dialer{Deadline: time.Now().Add(time.Hour)}
+		config := Config{Dialer: caller}
+		config.applyDefaults()
+
+		if config.Dialer != caller {
+			t.Error("expected the caller's dialer to pass through unchanged")
+		}
+	})
+}
+
 func TestReaderErrorLogger_DowngradesOnceFetchContextIsDone(t *testing.T) {
 	var buf strings.Builder
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
