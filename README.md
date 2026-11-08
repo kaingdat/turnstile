@@ -87,7 +87,7 @@ func main() {
 | `RetryDelay` | `time.Duration` | `500ms` | Delay between retries |
 | `DeadLetterPersister` | `DeadLetterPersister` | `nil` | Sink for undeliverable messages |
 | `AutoOffsetReset` | `int64` | `kafka.LastOffset` | Where to start when the group has no committed offset. Use `kafka.FirstOffset` to start from the beginning |
-| `ShutdownTimeout` | `time.Duration` | `30s` | Budget for `Stop` to drain in-flight handlers |
+| `ShutdownTimeout` | `time.Duration` | `30s` | Budget for `Stop` to drain in-flight handlers; leaving the group is bounded separately at 10s |
 | `Logger` | `*slog.Logger` | `slog.Default()` | Structured logger |
 
 ### Offset commits

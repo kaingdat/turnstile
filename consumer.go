@@ -12,6 +12,8 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
+const groupCloseTimeout = 10 * time.Second
+
 type consumerGroup interface {
 	Next(ctx context.Context) (*kafka.Generation, error)
 	Close() error
@@ -43,6 +45,7 @@ type Consumer struct {
 	curEpoch      uint64
 	runningMutex  sync.Mutex
 	running       bool
+	closeTimeout  time.Duration
 }
 
 func NewConsumer(config Config) (*Consumer, error) {
@@ -56,14 +59,15 @@ func NewConsumer(config Config) (*Consumer, error) {
 	seqCtx, seqCancel := context.WithCancel(procCtx)
 
 	c := &Consumer{
-		config:     config,
-		logger:     config.Logger,
-		ctx:        ctx,
-		cancel:     cancel,
-		procCtx:    procCtx,
-		procCancel: procCancel,
-		seqCtx:     seqCtx,
-		seqCancel:  seqCancel,
+		config:       config,
+		logger:       config.Logger,
+		ctx:          ctx,
+		cancel:       cancel,
+		procCtx:      procCtx,
+		procCancel:   procCancel,
+		seqCtx:       seqCtx,
+		seqCancel:    seqCancel,
+		closeTimeout: groupCloseTimeout,
 	}
 
 	c.backpressure = newBackpressureController(config.MaxInFlight)
@@ -394,15 +398,29 @@ func (c *Consumer) Stop() error {
 
 	c.procCancel()
 
-	var closeErr error
-	if err := c.cg.Close(); err != nil {
-		c.logger.Error("Failed to close consumer group", "err", err)
-		closeErr = err
+	closeErr := c.closeGroup()
+	if closeErr != nil {
+		c.logger.Error("Failed to close consumer group", "err", closeErr)
 	}
 
 	c.logger.Info("Kafka consumer stopped")
 
 	return closeErr
+}
+
+func (c *Consumer) closeGroup() error {
+	errc := make(chan error, 1)
+	go func() { errc <- c.cg.Close() }()
+
+	timer := time.NewTimer(c.closeTimeout)
+	defer timer.Stop()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-timer.C:
+		return ErrCloseTimeout
+	}
 }
 
 func readerErrorLogger(fetchCtx context.Context, logger *slog.Logger, topic string, partition int) kafka.Logger {

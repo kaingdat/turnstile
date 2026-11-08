@@ -99,11 +99,10 @@ func createTestMessage(topic string, partition int, offset int64, key, value str
 	}
 }
 
-// fakeConsumerGroup stands in for *kafka.ConsumerGroup so the lifecycle can be driven
-// without a broker.
 type fakeConsumerGroup struct {
-	next     func(ctx context.Context) (*kafka.Generation, error)
-	closeErr error
+	next       func(ctx context.Context) (*kafka.Generation, error)
+	closeErr   error
+	closeBlock chan struct{}
 
 	mu     sync.Mutex
 	closes int
@@ -118,6 +117,9 @@ func (f *fakeConsumerGroup) Next(ctx context.Context) (*kafka.Generation, error)
 }
 
 func (f *fakeConsumerGroup) Close() error {
+	if f.closeBlock != nil {
+		<-f.closeBlock
+	}
 	f.mu.Lock()
 	f.closes++
 	f.mu.Unlock()
@@ -130,7 +132,6 @@ func (f *fakeConsumerGroup) closeCount() int {
 	return f.closes
 }
 
-// fakePartitionReader stands in for *kafka.Reader.
 type fakePartitionReader struct {
 	setOffsetErr error
 	closeErr     error
@@ -188,9 +189,6 @@ func testLogger(t *testing.T) *slog.Logger {
 	return slog.New(slog.NewTextHandler(testWriter{t}, nil))
 }
 
-// newFakeConsumer builds a real Consumer through NewConsumer, then swaps the broker-
-// backed consumer group for a fake. The unroutable broker keeps the real group's run
-// loop from reaching a Kafka that may be listening on the usual port.
 func newFakeConsumer(t *testing.T, config Config) (*Consumer, *fakeConsumerGroup) {
 	t.Helper()
 
@@ -496,6 +494,25 @@ func TestStop_ReturnsConsumerGroupCloseError(t *testing.T) {
 	}
 	if got := cg.closeCount(); got != 1 {
 		t.Fatalf("consumer group closed %d times, want 1", got)
+	}
+}
+
+func TestStop_BoundsConsumerGroupClose(t *testing.T) {
+	c, cg := newFakeConsumer(t, Config{})
+	cg.closeBlock = make(chan struct{})
+	t.Cleanup(func() { close(cg.closeBlock) })
+	c.closeTimeout = 50 * time.Millisecond
+
+	if err := c.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	start := time.Now()
+	if err := c.Stop(); !errors.Is(err, ErrCloseTimeout) {
+		t.Fatalf("expected ErrCloseTimeout, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("Stop took %v with a hung group close", elapsed)
 	}
 }
 

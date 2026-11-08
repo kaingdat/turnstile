@@ -72,7 +72,9 @@ type Config struct {
 	// ShutdownTimeout is the total budget for Stop() to drain gracefully; draining the
 	// key sequencer and waiting on in-flight handlers share this one deadline. Once it
 	// elapses, in-flight handler contexts are canceled. Stop() may still take slightly
-	// longer to leave the consumer group and flush a final commit per partition.
+	// longer to flush a final commit per partition and to leave the consumer group.
+	// Leaving the group has its own 10s bound; past it, Stop() returns ErrCloseTimeout
+	// and the leave continues in the background.
 	// Default: 30 seconds
 	ShutdownTimeout time.Duration
 
