@@ -180,16 +180,16 @@ func (f *fakePartitionReader) closeCount() int {
 	return f.closes
 }
 
-type testWriter struct{ t *testing.T }
+type testWriter struct{ t testing.TB }
 
 func (w testWriter) Write(p []byte) (int, error) { return len(p), nil }
 
-func testLogger(t *testing.T) *slog.Logger {
+func testLogger(t testing.TB) *slog.Logger {
 	t.Helper()
 	return slog.New(slog.NewTextHandler(testWriter{t}, nil))
 }
 
-func newFakeConsumer(t *testing.T, config Config) (*Consumer, *fakeConsumerGroup) {
+func newFakeConsumer(t testing.TB, config Config) (*Consumer, *fakeConsumerGroup) {
 	t.Helper()
 
 	if config.Brokers == nil {

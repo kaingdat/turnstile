@@ -115,53 +115,6 @@ func TestKeySequencer_EmptyKey_Bypass(t *testing.T) {
 	}
 }
 
-func BenchmarkDequeue_PerKeyQueues(b *testing.B) {
-	ks := newKeySequencer()
-
-	const numKeys = 50
-	const msgsPerKey = 20
-
-	for i := range numKeys {
-		ks.submit(createTestMessage("t", 0, 0, keyName(i), "hold"), keyName(i))
-	}
-
-	for i := range numKeys {
-		for j := range msgsPerKey {
-			ks.submit(createTestMessage("t", 0, int64(j), keyName(i), "v"), keyName(i))
-		}
-	}
-
-	b.ResetTimer()
-
-	for i := 0; i < b.N; i++ {
-		key := keyName(i % numKeys)
-		ks.release(key)
-
-		_, _, ok := ks.tryDequeue()
-		if ok {
-			ks.release(key)
-		}
-
-		ks.submit(createTestMessage("t", 0, int64(i), key, "hold"), key)
-		ks.submit(createTestMessage("t", 0, int64(i), key, "v"), key)
-	}
-}
-
-func BenchmarkEnqueue_PerKeyQueues(b *testing.B) {
-	ks := newKeySequencer()
-
-	for i := range 50 {
-		ks.submit(createTestMessage("t", 0, 0, keyName(i), "hold"), keyName(i))
-	}
-
-	b.ResetTimer()
-
-	for i := 0; i < b.N; i++ {
-		key := keyName(i % 50)
-		ks.submit(createTestMessage("t", 0, int64(i), key, "v"), key)
-	}
-}
-
 func keyName(i int) string {
 	return "key-" + string(rune('A'+i%26)) + "-" + string(rune('0'+i/26))
 }

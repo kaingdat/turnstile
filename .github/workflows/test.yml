@@ -37,6 +37,9 @@ jobs:
     - name: Run unit tests
       run: ./scripts/test_unit.sh coverage
 
+    - name: Smoke-test benchmarks
+      run: go test -race -run '^$' -bench . -benchtime 1x -timeout 2m .
+
     - name: Upload unit coverage to Codecov
       uses: codecov/codecov-action@v4
       with:
